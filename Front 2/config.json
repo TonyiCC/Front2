@@ -1,0 +1,58 @@
+{
+  "streams": {
+    "1": {
+      "id": "1",
+      "name": "C\u00e1mara 1",
+      "rtsp_url": "rtsp://admin:hora1209@192.168.22.204/cam/realmonitor?channel=1&subtype=1",
+      "lanes": [
+        {
+          "id": "1",
+          "polygon": [
+            [
+              98,
+              506
+            ],
+            [
+              7,
+              644
+            ],
+            [
+              444,
+              632
+            ],
+            [
+              435,
+              479
+            ]
+          ]
+        },
+        {
+          "id": "2",
+          "polygon": [
+            [
+              687,
+              619
+            ],
+            [
+              1131,
+              583
+            ],
+            [
+              1019,
+              437
+            ],
+            [
+              684,
+              442
+            ]
+          ]
+        }
+      ],
+      "imgsz": 640,
+      "vid_stride": 5,
+      "stream_buffer": false,
+      "tracker": "bytetrack.yaml",
+      "stream_fps": 20
+    }
+  }
+}

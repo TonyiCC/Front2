@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lanes Config · RTSP</title>
+  <style>
+    :root { --bg:#0e0f12; --fg:#e9eef3; --muted:#9aa4b2; --accent:#5ca8ff; --warn:#ffb454; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--fg); }
+    header { padding:12px 16px; border-bottom:1px solid #1c1f25; display:flex; gap:16px; align-items:center; }
+    header h1 { margin:0; font-size:18px; }
+    main { display:grid; grid-template-columns: 360px 1fr; min-height: calc(100vh - 56px); }
+    aside { border-right:1px solid #1c1f25; padding:16px; }
+    section { padding:16px; }
+    label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+    input, select { width:100%; padding:10px; border-radius:8px; border:1px solid #2a2f39; background:#14171c; color:var(--fg); }
+    input::placeholder { color:#6b7786; }
+    button { padding:10px 12px; border:1px solid #2a2f39; border-radius:8px; background:#171b22; color:var(--fg); cursor:pointer; }
+    button:hover { border-color:#374151; }
+    .accent { background:#103250; border-color:#1b4d78; color:#d7ebff; }
+    .danger { background:#3a171a; border-color:#5a1f25; color:#ffd7db; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    .mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}
+    .small { font-size:12px; color:var(--muted); }
+    .box { border:1px dashed #2a2f39; border-radius:10px; padding:12px; }
+    .list { display:flex; flex-direction:column; gap:8px; max-height:220px; overflow:auto; }
+    .pill { padding:6px 8px; border:1px solid #2a2f39; border-radius:999px; display:inline-flex; gap:8px; align-items:center; }
+.pill.active{
+  border-color: var(--accent) !important;
+  background: rgba(92,168,255,.15);
+  box-shadow: inset 0 0 0 2px rgba(92,168,255,.25);
+}
+    img#snapshot {
+  max-width:100%;
+  height:auto;
+  border-radius:10px;
+  border:1px solid #2a2f39;
+}
+
+canvas#overlay {
+  position:absolute;
+  left:0;
+  top:0;
+  max-width:100%;
+  height:auto;
+  border-radius:10px;
+  border:1px solid #2a2f39;
+  background:transparent;   /* 👈 importante */
+}
+    .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .preview { border:1px solid #2a2f39; border-radius:10px; overflow:hidden; }
+    .hint { color:#b9c2cf; font-size:12px; }
+
+    /* Nuevo estilo para resaltar carril seleccionado */
+.pill.active {
+  border-color: var(--accent);
+  background: rgba(92, 168, 255, 0.15);
+}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Configuración de Streams y Carriles</h1>
+  </header>
+
+  <main>
+    <aside>
+      <!-- Gestión de Streams -->
+      <div class="box">
+        <label>Streams</label>
+        <select id="streamSelect"></select>
+
+        <div class="row mt8">
+          <button id="btnNew" class="accent">Nuevo</button>
+          <button id="btnEdit">Editar</button>
+          <button id="btnDelete" class="danger">Eliminar</button>
+        </div>
+
+        <div id="formStream" class="mt12" style="display:none">
+          <input id="streamName" placeholder="Nombre (p.ej. Isla 1)" />
+          <input id="streamRTSP" class="mt8" placeholder="rtsp://usuario:pass@ip/...">
+          <div class="row mt8">
+            <button id="btnSave" class="accent">Guardar</button>
+            <button id="btnCancel">Cancelar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Carriles -->
+      <div class="box mt16">
+        <label>Carriles</label>
+        <div class="toolbar">
+          <input id="laneId" placeholder="ID (L1, L2...)" style="width:120px">
+          <button id="btnAddLane">Nuevo carril</button>
+        </div>
+        <div class="small mt8">Para un carril nuevo: escribe ID y haz <b>4 clics</b> en el snapshot. Arrastra vértices para ajustar.</div>
+        <div class="list mt12" id="laneList"></div>
+
+        <div class="mt16 toolbar">
+          <button id="btnSaveLanes" class="accent">Guardar carriles</button>
+          <button id="btnDeleteLane" class="danger">Borrar</button>
+        </div>
+        <div class="small mt8" id="status"></div>
+      </div>
+
+      <!-- Previsualización -->
+      <div class="box mt16">
+  <label>Previsualización</label>
+  <div class="toolbar">
+    <button id="btnStart" class="accent">Start</button>
+    <button id="btnStop" class="danger">Stop</button>
+    <button id="btnShowPreview">Ver MJPEG</button>
+    <button id="btnHidePreview">Ocultar</button>
+  </div>
+  <div class="preview mt8">
+    <img id="preview" src="" alt="" style="width:100%; display:none">
+  </div>
+</div>
+    </aside>
+
+    <section>
+      <div class="toolbar">
+        <button id="btnSnapshot" class="accent">Cargar Snapshot</button>
+        <span class="small hint">Zoom con el navegador (Ctrl + rueda) — coordenadas en resolución original.</span>
+      </div>
+      <div class="mt12" style="position:relative; max-width:100%;">
+        <img id="snapshot" src="" alt="snapshot" />
+        <canvas id="overlay" style="position:absolute; left:0; top:0;"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <script>
+  const API = location.origin.replace(/\/$/, "");
+  const els = {
+    streamSelect: document.getElementById('streamSelect'),
+    btnNew: document.getElementById('btnNew'),
+    btnEdit: document.getElementById('btnEdit'),
+    btnDelete: document.getElementById('btnDelete'),
+    formStream: document.getElementById('formStream'),
+    streamName: document.getElementById('streamName'),
+    streamRTSP: document.getElementById('streamRTSP'),
+    btnSave: document.getElementById('btnSave'),
+    btnCancel: document.getElementById('btnCancel'),
+    laneId: document.getElementById('laneId'),
+    btnAddLane: document.getElementById('btnAddLane'),
+    btnDeleteLane: document.getElementById('btnDeleteLane'),
+    laneList: document.getElementById('laneList'),
+    btnSaveLanes: document.getElementById('btnSaveLanes'),
+    status: document.getElementById('status'),
+    btnSnapshot: document.getElementById('btnSnapshot'),
+    snapshot: document.getElementById('snapshot'),
+    overlay: document.getElementById('overlay'),
+    btnShowPreview: document.getElementById('btnShowPreview'),
+    btnHidePreview: document.getElementById('btnHidePreview'),
+    preview: document.getElementById('preview'),
+    btnStart: document.getElementById('btnStart'),
+    btnStop: document.getElementById('btnStop')
+  };
+
+  let streams = [];
+  let current = null;
+  let lanes = [];
+  let drawing = null;
+  let activeLane = null;
+  let drag = null;
+  let imgNatural = {w:0,h:0};
+  let formMode = null; // "new" | "edit"
+
+  const sameId = (a,b) => String(a) === String(b);
+  const setActive = (id) => { 
+    activeLane = id != null ? String(id) : null; 
+    refreshLaneList(); 
+    drawAll(); 
+  };
+
+  async function api(path, options={}) {
+    const r = await fetch(API + path, options);
+    if (!r.ok) throw new Error(await r.text());
+    const ct = r.headers.get('content-type') || '';
+    if (ct.includes('application/json')) return r.json();
+    return r;
+  }
+  const status = (msg, ok=true)=> {
+    els.status.textContent = msg;
+    els.status.style.color = ok ? '#9bd38f' : '#ff9aa5';
+    setTimeout(()=>{els.status.textContent='';}, 4000);
+  }
+
+  function showForm(mode, data=null) {
+    formMode = mode;
+    els.formStream.style.display = "block";
+    if (mode === "new") {
+      els.streamName.value = "";
+      els.streamRTSP.value = "";
+    } else if (mode === "edit" && data) {
+      els.streamName.value = data.name || "";
+      els.streamRTSP.value = data.rtsp_url || "";
+    }
+  }
+  function hideForm() {
+    els.formStream.style.display = "none";
+    formMode = null;
+  }
+
+async function loadStreams() {
+  streams = await api('/streams');
+  els.streamSelect.innerHTML = streams.map(s=>`<option value="${s.id}">${s.id} · ${s.name}</option>`).join('');
+  if (streams.length) {
+    els.streamSelect.value = streams[0].id;
+    current = await api(`/streams/${streams[0].id}`);
+    // 👇 importante: cargar carriles guardados
+    lanes = (current.lanes || []).map(l => ({ id: l.id, polygon: l.polygon }));
+    refreshLaneList();
+    drawAll();
+  } else {
+    current = null;
+    hideForm();
+  }
+}
+
+  els.btnNew.onclick = ()=> showForm("new");
+  els.btnEdit.onclick = ()=>{
+    if (!current) return status("Selecciona un stream primero", false);
+    showForm("edit", current);
+  };
+  els.btnCancel.onclick = hideForm;
+
+  els.btnSave.onclick = async ()=>{
+    const name = els.streamName.value.trim();
+    const rtsp = els.streamRTSP.value.trim();
+    if (!name || !rtsp) return status("Nombre y RTSP son obligatorios", false);
+    if (formMode === "new") {
+      await api('/streams',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name, rtsp_url:rtsp})});
+      status("Stream creado");
+    } else if (formMode === "edit" && current) {
+      await api(`/streams/${current.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name, rtsp_url:rtsp})});
+      status("Stream actualizado");
+    }
+    await loadStreams();
+    hideForm();
+  };
+
+  els.btnDelete.onclick = async ()=>{
+    const sid = els.streamSelect.value;
+    if (!sid) return status("Selecciona un stream primero", false);
+    if (!confirm("¿Seguro que deseas eliminar este stream?")) return;
+    await api(`/streams/${sid}`, { method: 'DELETE' });
+    await loadStreams();
+    status("Stream eliminado");
+  };
+
+  els.streamSelect.onchange = async (e)=>{
+  current = await api(`/streams/${e.target.value}`);
+  lanes = (current.lanes || []).map(l => ({ id: l.id, polygon: l.polygon }));
+  refreshLaneList();
+  drawAll();
+};
+
+  // === SNAPSHOT ===
+  async function loadSnapshot() {
+    if (!current) return;
+    const url = `${API}/streams/${current.id}/snapshot?ts=`+Date.now();
+    return new Promise((resolve)=>{
+      els.snapshot.onload = ()=>{
+        imgNatural = {w: els.snapshot.naturalWidth, h: els.snapshot.naturalHeight};
+        const rect = els.snapshot.getBoundingClientRect();
+        els.overlay.width  = rect.width;
+        els.overlay.height = rect.height;
+        els.overlay.style.width  = rect.width+'px';
+        els.overlay.style.height = rect.height+'px';
+        els.overlay.style.left = els.snapshot.offsetLeft+'px';
+        els.overlay.style.top  = els.snapshot.offsetTop+'px';
+        drawAll();
+        resolve();
+      };
+      els.snapshot.src = url;
+    });
+  }
+  els.btnSnapshot.onclick = loadSnapshot;
+
+  // === COORDENADAS / PINTADO / CARRILES ===
+  function scale() {
+    const r = els.snapshot.getBoundingClientRect();
+    return { sx: r.width / imgNatural.w, sy: r.height / imgNatural.h, left: r.left + window.scrollX, top: r.top + window.scrollY };
+  }
+  function toCanvas(pt) { const {sx,sy}=scale(); return [pt[0]*sx, pt[1]*sy]; }
+  function toImage(x,y) { const {sx,sy,left,top}=scale(); return [ Math.round((x-left)/sx), Math.round((y-top)/sy) ]; }
+
+  function drawAll() {
+    const ctx = els.overlay.getContext('2d');
+    ctx.clearRect(0,0,els.overlay.width, els.overlay.height);
+    for (const ln of lanes) {
+      const pts = ln.polygon.map(toCanvas);
+      ctx.lineWidth = 3; ctx.strokeStyle = '#f7d51a'; ctx.beginPath();
+      pts.forEach((p,i)=> i?ctx.lineTo(...p):ctx.moveTo(...p)); ctx.closePath(); ctx.stroke();
+      ctx.lineWidth = 1; ctx.strokeStyle = '#1fff7a'; ctx.setLineDash([6,6]); ctx.stroke(); ctx.setLineDash([]);
+      pts.forEach((p,pi)=> {
+        ctx.fillStyle = (ln.id===activeLane)?'#5ca8ff':'#e9eef3';
+        ctx.beginPath(); ctx.arc(p[0],p[1],5,0,Math.PI*2); ctx.fill();
+      });
+    }
+    if (drawing) {
+      const pts = drawing.points.map(toCanvas);
+      ctx.lineWidth=2; ctx.strokeStyle='#5ca8ff'; ctx.beginPath();
+      pts.forEach((p,i)=> i?ctx.lineTo(...p):ctx.moveTo(...p));
+      if (pts.length===4){ ctx.closePath(); } ctx.stroke();
+      pts.forEach(p=>{ ctx.beginPath(); ctx.arc(p[0],p[1],5,0,Math.PI*2); ctx.fillStyle='#5ca8ff'; ctx.fill(); });
+    }
+  }
+
+  els.overlay.addEventListener('mousedown', (ev)=>{
+    if (!current) return;
+    const rect = els.overlay.getBoundingClientRect();
+    const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+    let hit = null, minD=12;
+    lanes.forEach((ln, li)=>{
+      ln.polygon.forEach((p,pi)=>{
+        const [cx,cy]=toCanvas(p);
+        const d = Math.hypot(mx-cx, my-cy);
+        if (d<minD){ minD=d; hit={li,pi, lane:ln.id}; }
+      });
+    });
+    if (hit){ drag = hit; activeLane = hit.lane; drawAll(); return; }
+    if (drawing){
+      const [ix,iy] = toImage(ev.pageX, ev.pageY);
+      drawing.points.push([ix,iy]);
+      if (drawing.points.length===4){
+        lanes.push({id: drawing.id, polygon: drawing.points.slice(0,4)});
+        activeLane = drawing.id;
+        drawing=null; refreshLaneList();
+      }
+      drawAll(); return;
+    }
+  });
+  window.addEventListener('mousemove', (ev)=>{
+    if (!drag) return;
+    const [ix,iy] = toImage(ev.pageX, ev.pageY);
+    lanes[drag.li].polygon[drag.pi] = [ix,iy];
+    drawAll();
+  });
+  window.addEventListener('mouseup', ()=> drag=null);
+
+function refreshLaneList(){
+  els.laneList.innerHTML = '';
+  lanes.forEach((ln)=>{
+    const row = document.createElement('div');
+    row.className = 'pill';
+    if (sameId(ln.id, activeLane)) row.classList.add('active'); // 👈 ahora funciona aunque id sea 1 o "1"
+    row.innerHTML = `<b>${ln.id}</b>
+      <span class="small">${ln.polygon.map(p => `(${p[0]},${p[1]})`).join(' ')}</span>`;
+    row.onclick = ()=> setActive(ln.id); // 👈 al hacer click, refresca y repinta
+    els.laneList.appendChild(row);
+  });
+}
+
+  els.btnAddLane.onclick = ()=>{
+    const id = els.laneId.value.trim();
+    if (!id) return status('Pon un ID (p.ej. L1)', false);
+    if (lanes.find(l=>l.id===id)) return status('Ese ID ya existe', false);
+    drawing = {id, points:[]}; activeLane=id;
+    status('Haz 4 clics en el snapshot');
+  };
+  els.btnDeleteLane.onclick = ()=>{
+    if (!activeLane) return;
+    lanes = lanes.filter(l=>l.id!==activeLane);
+    activeLane = null; drawing=null; refreshLaneList(); drawAll();
+  };
+  els.btnSaveLanes.onclick = async ()=>{
+    if (!current) return;
+    if (!lanes.every(l=>l.polygon.length===4)) return status('Cada carril debe tener 4 puntos', false);
+    await api(`/streams/${current.id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({lanes})});
+    status('Carriles guardados');
+    current = await api(`/streams/${current.id}`);
+  };
+
+  // === Preview ===
+  els.btnShowPreview.onclick = ()=>{
+    if (!current) return;
+    els.preview.src = `${API}/streams/${current.id}/mjpeg`;
+    els.preview.style.display='block';
+  };
+  els.btnHidePreview.onclick = ()=>{
+    els.preview.removeAttribute('src');
+    els.preview.style.display='none';
+  };
+
+  // === Start / Stop para todos los workers ===
+  els.btnStart.onclick = async ()=>{
+  if (!streams.length) return status("No hay streams", false);
+  for (const s of streams) {
+    try {
+      await api(`/streams/${s.id}/apply`, { method:'POST' });
+    } catch(e) {
+      console.error("Error aplicando en stream", s.id, e);
+    }
+  }
+  status("Todos los streams arrancados");
+};
+
+els.btnStop.onclick = async ()=>{
+  if (!streams.length) return status("No hay streams", false);
+  for (const s of streams) {
+    try {
+      await api(`/streams/${s.id}/stop`, { method:'POST' });
+    } catch(e) {
+      console.error("Error parando stream", s.id, e);
+    }
+  }
+  status("Todos los streams detenidos");
+};
+
+  loadStreams().catch(e=>status('Error cargando streams: '+e.message, false));
+  </script>
+</body>
+</html>

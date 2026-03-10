@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lanes Config · RTSP</title>
+  <style>
+    :root { --bg:#0e0f12; --fg:#e9eef3; --muted:#9aa4b2; --accent:#5ca8ff; --warn:#ffb454; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--fg); }
+    header { padding:12px 16px; border-bottom:1px solid #1c1f25; display:flex; gap:16px; align-items:center; }
+    header h1 { margin:0; font-size:18px; }
+    main { display:grid; grid-template-columns: 360px 1fr; min-height: calc(100vh - 56px); }
+    aside { border-right:1px solid #1c1f25; padding:16px; }
+    section { padding:16px; }
+    label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+    input, select { width:100%; padding:10px; border-radius:8px; border:1px solid #2a2f39; background:#14171c; color:var(--fg); }
+    input::placeholder { color:#6b7786; }
+    button { padding:10px 12px; border:1px solid #2a2f39; border-radius:8px; background:#171b22; color:var(--fg); cursor:pointer; }
+    button:hover { border-color:#374151; }
+    .accent { background: #103250; border-color:#1b4d78; color:#d7ebff; }
+    .danger { background:#3a171a; border-color:#5a1f25; color:#ffd7db; }
+    .row { display:flex; gap:8px; }
+    .mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt24{margin-top:24px}
+    .small { font-size:12px; color:var(--muted); }
+    .box { border:1px dashed #2a2f39; border-radius:10px; padding:12px; }
+    .list { display:flex; flex-direction:column; gap:8px; max-height:220px; overflow:auto; }
+    .pill { padding:6px 8px; border:1px solid #2a2f39; border-radius:999px; display:inline-flex; gap:8px; align-items:center; }
+    .pill b { color:#dce6f2; }
+    canvas, img#snapshot { max-width:100%; height:auto; border-radius:10px; border:1px solid #2a2f39; background:#0b0c10; }
+    .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .preview { border:1px solid #2a2f39; border-radius:10px; overflow:hidden; }
+    .hint { color:#b9c2cf; font-size:12px; }
+    .legend { display:flex; gap:10px; align-items:center; }
+    .legend span { width:16px; height:3px; display:inline-block; }
+    .lg-approach { background:#f7d51a; } .lg-service { background:#1fff7a; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Configuración de Carriles</h1>
+    <div class="legend small">
+      <span class="lg-approach"></span> APPROACH
+      <span class="lg-service"></span> SERVICE (auto)
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <div class="box">
+        <label>Streams</label>
+        <div class="row">
+          <select id="streamSelect"></select>
+          <button id="btnReload">↻</button>
+          <div class="mt8">
+            <button id="btnDeleteStream" class="danger">Eliminar</button>
+          </div>
+        </div>
+
+        <div class="mt12">
+          <label>Crear stream</label>
+          <input id="newName" placeholder="Nombre (p.ej. Isla 1)" />
+          <input id="newRTSP" class="mt8" placeholder="rtsp://usuario:pass@ip/...">
+          <button id="btnCreate" class="mt8 accent">Crear</button>
+        </div>
+      </div>
+
+      <div class="box mt16">
+        <label>Carriles</label>
+        <div class="toolbar">
+          <input id="laneId" placeholder="ID (L1, L2...)" style="width:120px">
+          <button id="btnAddLane">Nuevo carril</button>
+          <button id="btnDeleteLane" class="danger">Borrar carril</button>
+        </div>
+        <div class="small mt8">Para un carril nuevo: escribe ID y haz <b>4 clics</b> en el canvas (en orden). Arrastra vértices para ajustar.</div>
+        <div class="list mt12" id="laneList"></div>
+
+        <div class="mt16 toolbar">
+          <button id="btnSave" class="accent">Guardar carriles</button>
+          <button id="btnApply" class="accent">Aplicar cambios</button>
+        </div>
+        <div class="small mt8" id="status"></div>
+      </div>
+
+      <div class="box mt16">
+        <label>Previsualización</label>
+        <div class="toolbar">
+          <button id="btnShowPreview">Ver MJPEG</button>
+          <button id="btnHidePreview">Ocultar</button>
+        </div>
+        <div class="preview mt8">
+          <img id="preview" src="" alt="" style="width:100%; display:none">
+        </div>
+      </div>
+
+    </aside>
+
+    <section>
+      <div class="toolbar">
+        <button id="btnSnapshot" class="accent">Cargar Snapshot</button>
+        <span class="small hint">Zoom con el navegador (Ctrl + rueda) — guardamos coordenadas en resolución original.</span>
+      </div>
+      <div class="mt12" style="position:relative; max-width:100%;">
+        <img id="snapshot" src="" alt="snapshot" />
+        <canvas id="overlay" style="position:absolute; left:0; top:0;"></canvas>
+      </div>
+    </section>
+  </main>
+
+  <script>
+  // =================== Config ===================
+  const API = location.origin.replace(/\/$/, ""); // mismo host/puerto
+  // =============================================
+
+  const els = {
+    streamSelect: document.getElementById('streamSelect'),
+    btnReload: document.getElementById('btnReload'),
+    newName: document.getElementById('newName'),
+    newRTSP: document.getElementById('newRTSP'),
+    btnCreate: document.getElementById('btnCreate'),
+
+    laneId: document.getElementById('laneId'),
+    btnAddLane: document.getElementById('btnAddLane'),
+    btnDeleteLane: document.getElementById('btnDeleteLane'),
+    laneList: document.getElementById('laneList'),
+    btnSave: document.getElementById('btnSave'),
+    btnApply: document.getElementById('btnApply'),
+    status: document.getElementById('status'),
+
+    btnSnapshot: document.getElementById('btnSnapshot'),
+    snapshot: document.getElementById('snapshot'),
+    overlay: document.getElementById('overlay'),
+
+    btnShowPreview: document.getElementById('btnShowPreview'),
+    btnHidePreview: document.getElementById('btnHidePreview'),
+    preview: document.getElementById('preview'),
+  };
+
+  // Estado en memoria
+  let streams = [];        // listado
+  let current = null;      // stream cfg
+  let lanes = [];          // [{id, polygon:[[x,y],[...]]}]
+  let drawing = null;      // {id, points:[]}
+  let activeLane = null;   // id seleccionado
+  let drag = null;         // {laneIndex, pointIndex}
+  let imgNatural = {w:0,h:0}; // píxeles reales del snapshot
+
+  // === util fetch
+  async function api(path, options={}) {
+    const r = await fetch(API + path, options);
+    if (!r.ok) throw new Error(await r.text());
+    // en snapshot/mjpeg no hay JSON
+    const ct = r.headers.get('content-type') || '';
+    if (ct.includes('application/json')) return r.json();
+    return r;
+  }
+  const status = (msg, ok=true)=> {
+    els.status.textContent = msg;
+    els.status.style.color = ok ? '#9bd38f' : '#ff9aa5';
+    setTimeout(()=>{els.status.textContent='';}, 4000);
+  }
+
+  // === cargar streams y UI
+  async function loadStreams() {
+    streams = await api('/streams');
+    els.streamSelect.innerHTML = streams.map(s=>`<option value="${s.id}">${s.id} · ${s.name}</option>`).join('');
+    if (streams.length) {
+      els.streamSelect.value = streams[0].id;
+      await selectStream(streams[0].id);
+    }
+  }
+
+  async function selectStream(id) {
+    current = await api(`/streams/${id}`);
+    lanes = (current.lanes || []).map(x=>({id:x.id, polygon:x.polygon.map(p=>[+p[0], +p[1]])}));
+    refreshLaneList();
+    await loadSnapshot();
+  }
+
+  // === crear stream
+  els.btnCreate.onclick = async ()=>{
+    const name = els.newName.value.trim();
+    const rtsp = els.newRTSP.value.trim();
+    if (!name || !rtsp) return status("Rellena nombre y RTSP", false);
+    await api('/streams',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name, rtsp_url:rtsp})});
+    els.newName.value=''; els.newRTSP.value='';
+    await loadStreams();
+    status("Stream creado");
+  };
+
+  els.btnReload.onclick = loadStreams;
+  els.streamSelect.onchange = (e)=> selectStream(e.target.value);
+
+  // === snapshot + canvas
+  async function loadSnapshot() {
+    if (!current) return;
+    const url = `${API}/streams/${current.id}/snapshot?ts=`+Date.now();
+    return new Promise((resolve)=>{
+      els.snapshot.onload = ()=>{
+        imgNatural = {w: els.snapshot.naturalWidth, h: els.snapshot.naturalHeight};
+        // dimensiona canvas al tamaño CSS actual de la imagen
+        const rect = els.snapshot.getBoundingClientRect();
+        els.overlay.width  = rect.width;
+        els.overlay.height = rect.height;
+        els.overlay.style.width  = rect.width+'px';
+        els.overlay.style.height = rect.height+'px';
+        els.overlay.style.left = els.snapshot.offsetLeft+'px';
+        els.overlay.style.top  = els.snapshot.offsetTop+'px';
+        drawAll();
+        resolve();
+      };
+      els.snapshot.src = url;
+    });
+  }
+  els.btnSnapshot.onclick = loadSnapshot;
+
+  // coords: pantalla <-> imagen original
+  function scale() {
+    const r = els.snapshot.getBoundingClientRect();
+    return { sx: r.width / imgNatural.w, sy: r.height / imgNatural.h, left: r.left + window.scrollX, top: r.top + window.scrollY };
+  }
+  function toCanvas(pt) { const {sx,sy}=scale(); return [pt[0]*sx, pt[1]*sy]; }
+  function toImage(x,y) { const {sx,sy,left,top}=scale(); return [ Math.round((x-left)/sx), Math.round((y-top)/sy) ]; }
+
+  // === pintar
+  function drawAll() {
+    const ctx = els.overlay.getContext('2d');
+    ctx.clearRect(0,0,els.overlay.width, els.overlay.height);
+
+    // lanes ya guardados
+    for (const ln of lanes) {
+      const pts = ln.polygon.map(toCanvas);
+      // approach
+      ctx.lineWidth = 3; ctx.strokeStyle = '#f7d51a'; ctx.beginPath();
+      pts.forEach((p,i)=> i?ctx.lineTo(...p):ctx.moveTo(...p)); ctx.closePath(); ctx.stroke();
+      // service (inset) -> aprox: 6px hacia dentro a escala pantalla
+      // (visual, el cálculo real lo hace el backend; esto solo ayuda a ver)
+      ctx.lineWidth = 1; ctx.strokeStyle = '#1fff7a'; ctx.setLineDash([6,6]);
+      ctx.stroke(); ctx.setLineDash([]);
+
+      // puntos
+      pts.forEach((p,pi)=> {
+        ctx.fillStyle = (ln.id===activeLane)?'#5ca8ff':'#e9eef3';
+        ctx.beginPath(); ctx.arc(p[0],p[1],5,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#bbb'; ctx.font='12px sans-serif';
+        ctx.fillText(String(pi+1), p[0]+7, p[1]-7);
+      });
+      // etiqueta
+      const [tx,ty] = pts[0];
+      ctx.fillStyle='#111a'; ctx.fillRect(tx+4, ty-24, ctx.measureText(ln.id).width+16, 20);
+      ctx.fillStyle='#fff'; ctx.font='14px sans-serif'; ctx.fillText(ln.id, tx+12, ty-10);
+    }
+
+    // lane en curso (4 clics)
+    if (drawing) {
+      const pts = drawing.points.map(toCanvas);
+      const ctx = els.overlay.getContext('2d');
+      ctx.lineWidth=2; ctx.strokeStyle='#5ca8ff'; ctx.beginPath();
+      pts.forEach((p,i)=> i?ctx.lineTo(...p):ctx.moveTo(...p));
+      if (pts.length===4){ ctx.closePath(); } ctx.stroke();
+      pts.forEach(p=>{ ctx.beginPath(); ctx.arc(p[0],p[1],5,0,Math.PI*2); ctx.fillStyle='#5ca8ff'; ctx.fill(); });
+    }
+  }
+
+  // === manejo de ratón (clic para añadir, drag para ajustar)
+  els.overlay.addEventListener('mousedown', (ev)=>{
+    if (!current) return;
+    // drag si cae cerca de un vértice existente
+    const rect = els.overlay.getBoundingClientRect();
+    const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+
+    let hit = null, minD=12;
+    lanes.forEach((ln, li)=>{
+      ln.polygon.forEach((p,pi)=>{
+        const [cx,cy]=toCanvas(p);
+        const d = Math.hypot(mx-cx, my-cy);
+        if (d<minD){ minD=d; hit={li,pi, lane:ln.id}; }
+      });
+    });
+    if (hit){ drag = hit; activeLane = hit.lane; drawAll(); return; }
+
+    // si estamos creando lane, añade punto
+    if (drawing){
+      const [ix,iy] = toImage(ev.pageX, ev.pageY);
+      drawing.points.push([ix,iy]);
+      if (drawing.points.length===4){
+        lanes.push({id: drawing.id, polygon: drawing.points.slice(0,4)});
+        activeLane = drawing.id;
+        drawing=null; refreshLaneList();
+      }
+      drawAll(); return;
+    }
+  });
+
+  window.addEventListener('mousemove', (ev)=>{
+    if (!drag) return;
+    const [ix,iy] = toImage(ev.pageX, ev.pageY);
+    lanes[drag.li].polygon[drag.pi] = [ix,iy];
+    drawAll();
+  });
+  window.addEventListener('mouseup', ()=> drag=null);
+  window.addEventListener('resize', ()=> { // reescala canvas si cambia tamaño
+    if (!els.snapshot.src) return;
+    const rect = els.snapshot.getBoundingClientRect();
+    els.overlay.width = rect.width; els.overlay.height = rect.height;
+    drawAll();
+  });
+
+  // === UI carriles
+  function refreshLaneList(){
+    els.laneList.innerHTML = '';
+    lanes.forEach((ln,idx)=>{
+      const row = document.createElement('div');
+      row.className='pill';
+      row.innerHTML = `<b>${ln.id}</b><span class="small">${ln.polygon.map(p=>`(${p[0]},${p[1]})`).join(' ')}</span>`;
+      row.style.cursor='pointer';
+      row.onclick = ()=> { activeLane=ln.id; drawAll(); };
+      els.laneList.appendChild(row);
+    });
+  }
+
+  // Nuevo carril (entra en modo 4 clics)
+  els.btnAddLane.onclick = ()=>{
+    const id = els.laneId.value.trim();
+    if (!id) return status('Pon un ID (p.ej. L1)', false);
+    if (lanes.find(l=>l.id===id)) return status('Ese ID ya existe', false);
+    drawing = {id, points:[]}; activeLane=id;
+    status('Haz 4 clics en el snapshot para marcar el rectángulo');
+  };
+
+  // Borrar carril activo
+  els.btnDeleteLane.onclick = ()=>{
+    if (!activeLane) return;
+    lanes = lanes.filter(l=>l.id!==activeLane);
+    activeLane = null; drawing=null; refreshLaneList(); drawAll();
+  };
+
+  // Guardar (PUT)
+  els.btnSave.onclick = async ()=>{
+    if (!current) return;
+    if (!lanes.every(l=>l.polygon.length===4)) return status('Cada carril debe tener 4 puntos', false);
+    await api(`/streams/${current.id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({lanes})});
+    status('Carriles guardados');
+    // refresca current de servidor
+    current = await api(`/streams/${current.id}`);
+  };
+
+  // Aplicar → recarga worker
+  els.btnApply.onclick = async ()=>{
+    if (!current) return;
+    await api(`/streams/${current.id}/apply`, {method:'POST'});
+    status('Aplicado. Si el worker no estaba, se ha lanzado.');
+  };
+
+  // Preview MJPEG
+  els.btnShowPreview.onclick = ()=>{
+    if (!current) return;
+    els.preview.src = `${API}/streams/${current.id}/mjpeg`;
+    els.preview.style.display='block';
+  };
+  els.btnHidePreview.onclick = ()=>{
+    els.preview.removeAttribute('src');
+    els.preview.style.display='none';
+  };
+
+  // inicial
+  loadStreams().catch(e=>status('Error cargando streams: '+e.message, false));
+  </script>
+</body>
+</html>
